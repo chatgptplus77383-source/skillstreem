@@ -1,0 +1,271 @@
+1. Product Overview
+
+Product Name: SkillStream
+Product Type: Web + Mobile Video Platform
+Purpose:
+To create a fair, distraction-free video platform where creators are rewarded for quality knowledge, not clickbait or algorithms.
+
+Problem with YouTube
+
+Algorithm controls reach
+
+Heavy ads & interruptions
+
+Clickbait culture
+
+Copyright strikes
+
+Low earnings for small creators
+
+SkillStream Solution
+
+No algorithm
+
+No ads
+
+Skill-only content
+
+Transparent earnings
+
+User-controlled discovery
+
+2. Goals & Objectives
+Primary Goals
+
+Empower educators and skilled creators
+
+Provide high-quality learning content
+
+Ensure fair monetization
+
+Reduce content addiction & noise
+
+Success Metrics (KPIs)
+
+Average watch time per video
+
+Creator earnings per month
+
+User retention rate (30/60/90 days)
+
+Course completion rate
+
+User satisfaction score
+
+3. Target Audience
+Creators
+
+Designers
+
+Video editors
+
+Developers
+
+Freelancers
+
+Coaches & educators
+
+Viewers
+
+Students
+
+Professionals
+
+Skill learners
+
+Freelancers
+
+Entrepreneurs
+
+4. Core Value Proposition
+YouTube	SkillStream
+Algorithm decides reach	User decides content
+Ads everywhere	100% ad-free
+Clickbait	Skill-verified content
+Unstable income	Transparent earnings
+Copyright issues	Built-in licensed assets
+5. Key Features (MVP)
+5.1 User Accounts
+
+Email / Google login
+
+Viewer or Creator role
+
+Skill interests selection
+
+Language preference
+
+5.2 Content Discovery (No Algorithm)
+
+Chronological feed
+
+Topic-based browsing
+
+Manual filters:
+
+Skill level (Beginner / Advanced)
+
+Video length
+
+Language
+
+No recommended videos
+
+5.3 Video Upload (Creators)
+
+Max size: 4K supported
+
+Minimum length: 10 minutes
+
+Chapter timestamps
+
+Notes & resources section
+
+Pre-upload copyright scan
+
+5.4 Monetization (Core Feature)
+
+Pay-Per-Minute Model
+
+Viewers pay only for minutes watched
+
+Creators set price per minute
+
+Wallet & balance system
+
+Clear earnings breakdown
+
+Optional:
+
+Free previews (first 2–3 minutes)
+
+5.5 Skill Verification
+
+Creator selects expertise
+
+Optional verification (portfolio, links)
+
+Verified badge for trusted creators
+
+5.6 Learning Experience
+
+Resume watching
+
+Notes & bookmarks
+
+Playlist / course creation
+
+Progress tracking
+
+5.7 Community & Feedback
+
+Comments (quality-focused)
+
+Like / Save
+
+Report low-quality content
+
+Creator rating system
+
+6. Non-Goals (What We Don’t Do)
+
+❌ Shorts / reels
+
+❌ Trending tab
+
+❌ Reaction or prank content
+
+❌ Clickbait thumbnails
+
+❌ Algorithmic manipulation
+
+7. User Flow
+Viewer Flow
+
+Sign up
+
+Choose skills
+
+Browse topics
+
+Watch preview
+
+Pay & watch full video
+
+Save / complete course
+
+Creator Flow
+
+Sign up
+
+Select skill category
+
+Upload video
+
+Set price
+
+Publish
+
+Track earnings
+
+8. Tech Requirements
+Frontend
+
+React / Next.js
+
+Mobile-responsive UI
+
+Clean, distraction-free layout
+
+Backend
+
+Node.js / Django
+
+Secure video streaming
+
+Wallet & payment system
+
+Database
+
+User profiles
+
+Video metadata
+
+Payments & watch time logs
+
+Payments
+
+Stripe / PayPal
+
+Wallet micro-transactions
+
+Creator payouts
+
+9. Security & Compliance
+
+Secure streaming (anti-piracy)
+
+GDPR compliant
+
+Content ownership verification
+
+Transparent refund policy
+
+10. Future Features (Phase 2)
+
+Mobile apps (Android / iOS)
+
+Offline viewing (paid)
+
+Community-owned revenue sharing
+
+AI learning assistant
+
+Team & organization accounts
+
+11. Risks & Mitigation
+Risk	Solution
+Low initial creators	Invite experts + revenue incentives
+User trust	Transparent pricing & refunds
+Piracy	DRM & watermarking
+Scaling cost	Tiered video quality
