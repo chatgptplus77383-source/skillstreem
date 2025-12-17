@@ -5,8 +5,11 @@ import passport from "passport";
 import session from "express-session";
 import type { Express, RequestHandler } from "express";
 import memoize from "memoizee";
-import connectPg from "connect-pg-simple";
+import memorystore from "memorystore";
 import { authStorage } from "./storage";
+
+const MemoryStore = memorystore(session);
+
 
 const getOidcConfig = memoize(
   async () => {
@@ -20,21 +23,18 @@ const getOidcConfig = memoize(
 
 export function getSession() {
   const sessionTtl = 7 * 24 * 60 * 60 * 1000; // 1 week
-  const pgStore = connectPg(session);
-  const sessionStore = new pgStore({
-    conString: process.env.DATABASE_URL,
-    createTableIfMissing: false,
-    ttl: sessionTtl,
-    tableName: "sessions",
+  const sessionStore = new MemoryStore({
+    checkPeriod: sessionTtl,
   });
+
   return session({
-    secret: process.env.SESSION_SECRET!,
+    secret: process.env.SESSION_SECRET || "dev_secret",
     store: sessionStore,
     resave: false,
     saveUninitialized: false,
     cookie: {
       httpOnly: true,
-      secure: true,
+      secure: process.env.NODE_ENV === "production",
       maxAge: sessionTtl,
     },
   });
@@ -65,6 +65,24 @@ export async function setupAuth(app: Express) {
   app.use(getSession());
   app.use(passport.initialize());
   app.use(passport.session());
+
+  if (!process.env.REPL_ID) {
+    console.log("REPL_ID not set, skipping Replit Auth setup. Using mock auth.");
+
+    // Ensure mock user exists in storage
+    const mockId = "mock-user-id";
+    const existing = await authStorage.getUser(mockId);
+    if (!existing) {
+      await authStorage.upsertUser({
+        id: mockId,
+        email: "mock@example.com",
+        firstName: "Mock",
+        lastName: "User",
+        profileImageUrl: null
+      });
+    }
+    return;
+  }
 
   const config = await getOidcConfig();
 
@@ -131,6 +149,18 @@ export async function setupAuth(app: Express) {
 }
 
 export const isAuthenticated: RequestHandler = async (req, res, next) => {
+  if (!process.env.REPL_ID) {
+    (req as any).user = {
+      claims: {
+        sub: "mock-user-id",
+        email: "mock@example.com",
+        first_name: "Mock",
+        last_name: "User"
+      }
+    };
+    return next();
+  }
+
   const user = req.user as any;
 
   if (!req.isAuthenticated() || !user.expires_at) {

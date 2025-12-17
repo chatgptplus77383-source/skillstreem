@@ -1,13 +1,5 @@
-import { 
-  users, 
-  videos, 
-  comments, 
-  playlists, 
-  playlistVideos,
-  watchHistory,
-  savedVideos,
-  userProfiles,
-  type User, 
+import {
+  type User,
   type Video,
   type Comment,
   type Playlist,
@@ -24,8 +16,7 @@ import {
   type InsertUserProfile,
   type VideoWithCreator,
 } from "@shared/schema";
-import { db } from "./db";
-import { eq, and, desc, ilike, gte, lte, sql, type SQL } from "drizzle-orm";
+import { memDb } from "./mem_db";
 
 export interface IStorage {
   // Videos
@@ -78,7 +69,7 @@ export interface IStorage {
   getCreatorStats(creatorId: string): Promise<{ totalEarnings: number; totalViews: number; totalWatchMinutes: number }>;
 }
 
-export class DatabaseStorage implements IStorage {
+export class MemStorage implements IStorage {
   // Videos
   async getVideos(filters?: {
     category?: string;
@@ -88,99 +79,40 @@ export class DatabaseStorage implements IStorage {
     search?: string;
     creatorId?: string;
   }): Promise<VideoWithCreator[]> {
-    const conditions: SQL[] = [];
-    
-    if (filters?.category) {
-      conditions.push(eq(videos.category, filters.category));
-    }
-    if (filters?.skillLevel) {
-      conditions.push(eq(videos.skillLevel, filters.skillLevel));
-    }
-    if (filters?.minDuration) {
-      conditions.push(sql`${videos.durationMinutes} >= ${filters.minDuration}`);
-    }
-    if (filters?.maxDuration) {
-      conditions.push(sql`${videos.durationMinutes} <= ${filters.maxDuration}`);
-    }
-    if (filters?.search) {
-      const searchPattern = `%${filters.search.toLowerCase()}%`;
-      conditions.push(
-        sql`(LOWER(${videos.title}) LIKE ${searchPattern} OR LOWER(${videos.description}) LIKE ${searchPattern})`
-      );
-    }
-    if (filters?.creatorId) {
-      conditions.push(eq(videos.creatorId, filters.creatorId));
+    let videos = Array.from(memDb.videos.values());
+
+    if (filters) {
+      if (filters.category) videos = videos.filter(v => v.category === filters.category);
+      if (filters.skillLevel) videos = videos.filter(v => v.skillLevel === filters.skillLevel);
+      if (filters.minDuration) videos = videos.filter(v => v.durationMinutes >= filters.minDuration!);
+      if (filters.maxDuration) videos = videos.filter(v => v.durationMinutes <= filters.maxDuration!);
+      if (filters.creatorId) videos = videos.filter(v => v.creatorId === filters.creatorId);
+      if (filters.search) {
+        const lower = filters.search.toLowerCase();
+        videos = videos.filter(v => v.title.toLowerCase().includes(lower) || (v.description && v.description.toLowerCase().includes(lower)));
+      }
     }
 
-    const query = db
-      .select({
-        id: videos.id,
-        title: videos.title,
-        description: videos.description,
-        thumbnailUrl: videos.thumbnailUrl,
-        videoUrl: videos.videoUrl,
-        creatorId: videos.creatorId,
-        category: videos.category,
-        skillLevel: videos.skillLevel,
-        durationMinutes: videos.durationMinutes,
-        pricePerMinute: videos.pricePerMinute,
-        freePreviewMinutes: videos.freePreviewMinutes,
-        chapters: videos.chapters,
-        notes: videos.notes,
-        isVerified: videos.isVerified,
-        totalViews: videos.totalViews,
-        totalWatchMinutes: videos.totalWatchMinutes,
-        createdAt: videos.createdAt,
-        creator: {
-          id: users.id,
-          firstName: users.firstName,
-          lastName: users.lastName,
-          profileImageUrl: users.profileImageUrl,
-        },
-      })
-      .from(videos)
-      .leftJoin(users, eq(videos.creatorId, users.id))
-      .where(conditions.length > 0 ? and(...conditions) : undefined)
-      .orderBy(desc(videos.createdAt));
+    // Sort by createdAt desc
+    videos.sort((a, b) => (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0));
 
-    const results = await query;
-    
-    return results.filter(r => r.creator !== null) as VideoWithCreator[];
+    // Join creator
+    const results: VideoWithCreator[] = [];
+    for (const v of videos) {
+      const user = memDb.users.get(v.creatorId);
+      if (user) {
+        results.push({ ...v, creator: user });
+      }
+    }
+    return results;
   }
 
   async getVideo(id: string): Promise<VideoWithCreator | undefined> {
-    const result = await db
-      .select({
-        id: videos.id,
-        title: videos.title,
-        description: videos.description,
-        thumbnailUrl: videos.thumbnailUrl,
-        videoUrl: videos.videoUrl,
-        creatorId: videos.creatorId,
-        category: videos.category,
-        skillLevel: videos.skillLevel,
-        durationMinutes: videos.durationMinutes,
-        pricePerMinute: videos.pricePerMinute,
-        freePreviewMinutes: videos.freePreviewMinutes,
-        chapters: videos.chapters,
-        notes: videos.notes,
-        isVerified: videos.isVerified,
-        totalViews: videos.totalViews,
-        totalWatchMinutes: videos.totalWatchMinutes,
-        createdAt: videos.createdAt,
-        creator: {
-          id: users.id,
-          firstName: users.firstName,
-          lastName: users.lastName,
-          profileImageUrl: users.profileImageUrl,
-        },
-      })
-      .from(videos)
-      .leftJoin(users, eq(videos.creatorId, users.id))
-      .where(eq(videos.id, id));
-
-    if (result.length === 0 || !result[0].creator) return undefined;
-    return result[0] as VideoWithCreator;
+    const video = memDb.videos.get(id);
+    if (!video) return undefined;
+    const user = memDb.users.get(video.creatorId);
+    if (!user) return undefined;
+    return { ...video, creator: user };
   }
 
   async getVideosByCreator(creatorId: string): Promise<VideoWithCreator[]> {
@@ -188,220 +120,263 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createVideo(video: InsertVideo): Promise<Video> {
-    const [created] = await db.insert(videos).values(video).returning();
-    return created;
+    const id = Math.random().toString(36).substring(7);
+    const newVideo: Video = {
+      ...video,
+      id,
+      createdAt: new Date(),
+      totalViews: 0,
+      totalWatchMinutes: 0,
+      skillLevel: video.skillLevel || "beginner",
+      pricePerMinute: video.pricePerMinute || 0.05,
+      durationMinutes: video.durationMinutes || 0,
+      description: video.description || null,
+      thumbnailUrl: video.thumbnailUrl || null,
+      videoUrl: video.videoUrl || null,
+      freePreviewMinutes: video.freePreviewMinutes || 3,
+      chapters: video.chapters || null,
+      notes: video.notes || null,
+      isVerified: false,
+    };
+    memDb.videos.set(id, newVideo);
+    return newVideo;
   }
 
   async updateVideo(id: string, data: Partial<InsertVideo>): Promise<Video | undefined> {
-    const [updated] = await db.update(videos).set(data).where(eq(videos.id, id)).returning();
+    const video = memDb.videos.get(id);
+    if (!video) return undefined;
+    const updated = { ...video, ...data };
+    memDb.videos.set(id, updated);
     return updated;
   }
 
   async deleteVideo(id: string): Promise<void> {
-    await db.delete(videos).where(eq(videos.id, id));
+    memDb.videos.delete(id);
   }
 
   async incrementVideoViews(id: string): Promise<void> {
-    await db.update(videos)
-      .set({ totalViews: sql`COALESCE(${videos.totalViews}, 0) + 1` })
-      .where(eq(videos.id, id));
+    const video = memDb.videos.get(id);
+    if (video) {
+      video.totalViews = (video.totalViews || 0) + 1;
+      memDb.videos.set(id, video);
+    }
   }
 
   async incrementVideoWatchMinutes(id: string, minutes: number): Promise<void> {
-    await db.update(videos)
-      .set({ totalWatchMinutes: sql`COALESCE(${videos.totalWatchMinutes}, 0) + ${minutes}` })
-      .where(eq(videos.id, id));
+    const video = memDb.videos.get(id);
+    if (video) {
+      video.totalWatchMinutes = (video.totalWatchMinutes || 0) + minutes;
+      memDb.videos.set(id, video);
+    }
   }
 
   // Comments
   async getCommentsByVideo(videoId: string): Promise<(Comment & { user: Pick<User, 'id' | 'firstName' | 'lastName' | 'profileImageUrl'> })[]> {
-    const result = await db
-      .select({
-        id: comments.id,
-        videoId: comments.videoId,
-        userId: comments.userId,
-        content: comments.content,
-        rating: comments.rating,
-        createdAt: comments.createdAt,
-        user: {
-          id: users.id,
-          firstName: users.firstName,
-          lastName: users.lastName,
-          profileImageUrl: users.profileImageUrl,
-        },
-      })
-      .from(comments)
-      .leftJoin(users, eq(comments.userId, users.id))
-      .where(eq(comments.videoId, videoId))
-      .orderBy(desc(comments.createdAt));
+    const comments = Array.from(memDb.comments.values())
+      .filter(c => c.videoId === videoId)
+      .sort((a, b) => (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0));
 
-    return result.filter(r => r.user !== null) as any;
+    const results = [];
+    for (const c of comments) {
+      const user = memDb.users.get(c.userId);
+      if (user) {
+        results.push({
+          ...c,
+          user: { id: user.id, firstName: user.firstName, lastName: user.lastName, profileImageUrl: user.profileImageUrl }
+        });
+      }
+    }
+    return results;
   }
 
   async createComment(comment: InsertComment): Promise<Comment> {
-    const [created] = await db.insert(comments).values(comment).returning();
-    return created;
+    const id = Math.random().toString(36).substring(7);
+    const newComment: Comment = {
+      ...comment,
+      id,
+      createdAt: new Date(),
+      rating: comment.rating || null
+    };
+    memDb.comments.set(id, newComment);
+    return newComment;
   }
 
   async deleteComment(id: string): Promise<void> {
-    await db.delete(comments).where(eq(comments.id, id));
+    memDb.comments.delete(id);
   }
 
   // Playlists
   async getPlaylistsByUser(userId: string): Promise<Playlist[]> {
-    return db.select().from(playlists).where(eq(playlists.userId, userId)).orderBy(desc(playlists.createdAt));
+    return Array.from(memDb.playlists.values())
+      .filter(p => p.userId === userId)
+      .sort((a, b) => (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0));
   }
 
   async getPlaylist(id: string): Promise<Playlist | undefined> {
-    const [playlist] = await db.select().from(playlists).where(eq(playlists.id, id));
-    return playlist;
+    return memDb.playlists.get(id);
   }
 
   async createPlaylist(playlist: InsertPlaylist): Promise<Playlist> {
-    const [created] = await db.insert(playlists).values(playlist).returning();
-    return created;
+    const id = Math.random().toString(36).substring(7);
+    const newPlaylist: Playlist = {
+      ...playlist,
+      id,
+      createdAt: new Date(),
+      description: playlist.description || null,
+      isPublic: playlist.isPublic || false
+    };
+    memDb.playlists.set(id, newPlaylist);
+    return newPlaylist;
   }
 
   async deletePlaylist(id: string): Promise<void> {
-    await db.delete(playlists).where(eq(playlists.id, id));
+    memDb.playlists.delete(id);
   }
 
   async addVideoToPlaylist(data: InsertPlaylistVideo): Promise<PlaylistVideo> {
-    const [created] = await db.insert(playlistVideos).values(data).returning();
-    return created;
+    const id = Math.random().toString(36).substring(7);
+    const newEntry: PlaylistVideo = {
+      ...data,
+      id,
+      addedAt: new Date(),
+      order: data.order || 0
+    };
+    memDb.playlistVideos.set(id, newEntry);
+    return newEntry;
   }
 
   async removeVideoFromPlaylist(playlistId: string, videoId: string): Promise<void> {
-    await db.delete(playlistVideos).where(
-      and(
-        eq(playlistVideos.playlistId, playlistId),
-        eq(playlistVideos.videoId, videoId)
-      )
-    );
+    for (const [key, val] of memDb.playlistVideos) {
+      if (val.playlistId === playlistId && val.videoId === videoId) {
+        memDb.playlistVideos.delete(key);
+      }
+    }
   }
 
   // Watch History
   async getWatchHistoryByUser(userId: string): Promise<(WatchHistory & { video: VideoWithCreator })[]> {
-    const history = await db
-      .select()
-      .from(watchHistory)
-      .where(eq(watchHistory.userId, userId))
-      .orderBy(desc(watchHistory.lastWatchedAt));
+    const history = Array.from(memDb.watchHistory.values())
+      .filter(h => h.userId === userId)
+      .sort((a, b) => (b.lastWatchedAt?.getTime() || 0) - (a.lastWatchedAt?.getTime() || 0));
 
-    const results = await Promise.all(
-      history.map(async (h) => {
-        const video = await this.getVideo(h.videoId);
-        if (!video) return null;
-        return { ...h, video };
-      })
-    );
-
-    return results.filter(r => r !== null) as any;
+    const results = [];
+    for (const h of history) {
+      const video = await this.getVideo(h.videoId);
+      if (video) {
+        results.push({ ...h, video });
+      }
+    }
+    return results;
   }
 
   async getWatchHistory(userId: string, videoId: string): Promise<WatchHistory | undefined> {
-    const [history] = await db
-      .select()
-      .from(watchHistory)
-      .where(and(eq(watchHistory.userId, userId), eq(watchHistory.videoId, videoId)));
-    return history;
+    return Array.from(memDb.watchHistory.values()).find(h => h.userId === userId && h.videoId === videoId);
   }
 
   async upsertWatchHistory(data: InsertWatchHistory): Promise<WatchHistory> {
     const existing = await this.getWatchHistory(data.userId, data.videoId);
-    
     if (existing) {
-      const [updated] = await db
-        .update(watchHistory)
-        .set({
-          watchedMinutes: data.watchedMinutes,
-          totalCost: data.totalCost,
-          isCompleted: data.isCompleted,
-          bookmarks: data.bookmarks,
-          lastWatchedAt: new Date(),
-        })
-        .where(eq(watchHistory.id, existing.id))
-        .returning();
+      const updated = {
+        ...existing,
+        watchedMinutes: data.watchedMinutes !== undefined ? data.watchedMinutes : existing.watchedMinutes,
+        totalCost: data.totalCost !== undefined ? data.totalCost : existing.totalCost,
+        isCompleted: data.isCompleted !== undefined ? data.isCompleted : existing.isCompleted,
+        bookmarks: data.bookmarks !== undefined ? data.bookmarks : existing.bookmarks,
+        lastWatchedAt: new Date()
+      };
+      memDb.watchHistory.set(existing.id, updated);
       return updated;
     }
 
-    const [created] = await db.insert(watchHistory).values(data).returning();
-    return created;
+    const id = Math.random().toString(36).substring(7);
+    const newEntry: WatchHistory = {
+      ...data,
+      id,
+      lastWatchedAt: new Date(),
+      watchedMinutes: data.watchedMinutes || 0,
+      totalCost: data.totalCost || 0,
+      isCompleted: data.isCompleted || false,
+      bookmarks: data.bookmarks || null
+    };
+    memDb.watchHistory.set(id, newEntry);
+    return newEntry;
   }
 
   // Saved Videos
   async getSavedVideosByUser(userId: string): Promise<(SavedVideo & { video: VideoWithCreator })[]> {
-    const saved = await db
-      .select()
-      .from(savedVideos)
-      .where(eq(savedVideos.userId, userId))
-      .orderBy(desc(savedVideos.savedAt));
+    const saved = Array.from(memDb.savedVideos.values())
+      .filter(s => s.userId === userId)
+      .sort((a, b) => (b.savedAt?.getTime() || 0) - (a.savedAt?.getTime() || 0));
 
-    const results = await Promise.all(
-      saved.map(async (s) => {
-        const video = await this.getVideo(s.videoId);
-        if (!video) return null;
-        return { ...s, video };
-      })
-    );
-
-    return results.filter(r => r !== null) as any;
+    const results = [];
+    for (const s of saved) {
+      const video = await this.getVideo(s.videoId);
+      if (video) results.push({ ...s, video });
+    }
+    return results;
   }
 
   async isVideoSaved(userId: string, videoId: string): Promise<boolean> {
-    const [saved] = await db
-      .select()
-      .from(savedVideos)
-      .where(and(eq(savedVideos.userId, userId), eq(savedVideos.videoId, videoId)));
-    return !!saved;
+    return Array.from(memDb.savedVideos.values()).some(s => s.userId === userId && s.videoId === videoId);
   }
 
   async saveVideo(data: InsertSavedVideo): Promise<SavedVideo> {
-    const existing = await this.isVideoSaved(data.userId, data.videoId);
-    if (existing) {
-      const [saved] = await db
-        .select()
-        .from(savedVideos)
-        .where(and(eq(savedVideos.userId, data.userId), eq(savedVideos.videoId, data.videoId)));
-      return saved;
+    if (await this.isVideoSaved(data.userId, data.videoId)) {
+      return Array.from(memDb.savedVideos.values()).find(s => s.userId === data.userId && s.videoId === data.videoId)!;
     }
-    const [created] = await db.insert(savedVideos).values(data).returning();
-    return created;
+    const id = Math.random().toString(36).substring(7);
+    const newSaved: SavedVideo = {
+      ...data,
+      id,
+      savedAt: new Date()
+    };
+    memDb.savedVideos.set(id, newSaved);
+    return newSaved;
   }
 
   async unsaveVideo(userId: string, videoId: string): Promise<void> {
-    await db
-      .delete(savedVideos)
-      .where(and(eq(savedVideos.userId, userId), eq(savedVideos.videoId, videoId)));
+    for (const [key, val] of memDb.savedVideos) {
+      if (val.userId === userId && val.videoId === videoId) {
+        memDb.savedVideos.delete(key);
+      }
+    }
   }
 
   // User Profiles
   async getUserProfile(userId: string): Promise<UserProfile | undefined> {
-    const [profile] = await db
-      .select()
-      .from(userProfiles)
-      .where(eq(userProfiles.userId, userId));
-    return profile;
+    return Array.from(memDb.userProfiles.values()).find(p => p.userId === userId);
   }
 
   async createUserProfile(profile: InsertUserProfile): Promise<UserProfile> {
-    const [created] = await db.insert(userProfiles).values(profile).returning();
-    return created;
+    const id = Math.random().toString(36).substring(7);
+    const newProfile: UserProfile = {
+      ...profile,
+      id,
+      role: profile.role || "viewer",
+      bio: profile.bio || null,
+      skillInterests: profile.skillInterests || null,
+      portfolioUrl: profile.portfolioUrl || null,
+      isVerifiedCreator: false,
+      totalEarnings: 0,
+      walletBalance: 0,
+      language: profile.language || "en"
+    };
+    memDb.userProfiles.set(id, newProfile);
+    return newProfile;
   }
 
   async updateUserProfile(userId: string, data: Partial<InsertUserProfile>): Promise<UserProfile | undefined> {
-    const [updated] = await db
-      .update(userProfiles)
-      .set(data)
-      .where(eq(userProfiles.userId, userId))
-      .returning();
+    const existing = await this.getUserProfile(userId);
+    if (!existing) return undefined;
+    const updated = { ...existing, ...data };
+    memDb.userProfiles.set(existing.id, updated);
     return updated;
   }
 
   // Creator Stats
   async getCreatorStats(creatorId: string): Promise<{ totalEarnings: number; totalViews: number; totalWatchMinutes: number }> {
     const creatorVideos = await this.getVideosByCreator(creatorId);
-    
+
     const totalViews = creatorVideos.reduce((sum, v) => sum + (v.totalViews || 0), 0);
     const totalWatchMinutes = creatorVideos.reduce((sum, v) => sum + (v.totalWatchMinutes || 0), 0);
     const totalEarnings = creatorVideos.reduce((sum, v) => {
@@ -412,4 +387,4 @@ export class DatabaseStorage implements IStorage {
   }
 }
 
-export const storage = new DatabaseStorage();
+export const storage = new MemStorage();
